@@ -125,6 +125,50 @@ function Set-Wallpaper {
     Log "Wallpaper set + saved to Pictures: $dest" 'LightGreen'
 }
 
+function Set-TaskbarShells {
+    # Pin cmd + PowerShell to the taskbar (always), plus the VS x64/x86 dev prompts if VS is installed.
+    # Uses the supported LayoutModification.xml taskbar layout -> applies at next sign-in.
+    Log '  pinning shells to the taskbar (File Explorer + cmd + PowerShell [+ VS dev prompts])...'
+    $dir = Join-Path $Root 'Shells'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    try {
+        $ws = New-Object -ComObject WScript.Shell
+        $cmdLnk = Join-Path $dir 'Command Prompt.lnk'
+        $psLnk  = Join-Path $dir 'Windows PowerShell.lnk'
+        $s = $ws.CreateShortcut($cmdLnk); $s.TargetPath = "$env:WINDIR\System32\cmd.exe"; $s.Save()
+        $s = $ws.CreateShortcut($psLnk);  $s.TargetPath = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"; $s.Save()
+    } catch { Log "  could not create shell shortcuts: $($_.Exception.Message)" 'Khaki'; return }
+    $pins = @('        <taskbar:DesktopApp DesktopApplicationID="Microsoft.Windows.Explorer" />',
+              "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$cmdLnk`" />",
+              "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$psLnk`" />")
+    $vcDir = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Visual Studio 2022\Visual Studio Tools\VC'
+    foreach ($dp in 'x64 Native Tools Command Prompt for VS 2022.lnk','x86 Native Tools Command Prompt for VS 2022.lnk') {
+        $p = Join-Path $vcDir $dp
+        if (Test-Path $p) { $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$p`" />"; Log "  + $($dp -replace '\.lnk$','')" }
+    }
+    $pinXml = $pins -join "`r`n"
+    $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<LayoutModificationTemplate Version="1"
+  xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"
+  xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"
+  xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"
+  xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout">
+  <CustomTaskbarLayoutCollection PinListPlacement="Replace">
+    <defaultlayout:TaskbarLayout>
+      <taskbar:TaskbarPinList>
+$pinXml
+      </taskbar:TaskbarPinList>
+    </defaultlayout:TaskbarLayout>
+  </CustomTaskbarLayoutCollection>
+</LayoutModificationTemplate>
+"@
+    $shellDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell'
+    New-Item -ItemType Directory -Force $shellDir | Out-Null
+    Set-Content -Path (Join-Path $shellDir 'LayoutModification.xml') -Value $xml -Encoding UTF8
+    Log '  taskbar layout written - sign out and back in (or reboot) to see the pinned shells' 'Gray'
+}
+
 # ---------- modules ----------
 function Do-RemoveBloat {
     Log '=== Remove bloat apps (Win 10 + 11) ===' 'DeepSkyBlue'
@@ -323,6 +367,8 @@ function Do-Atlas {
     try { Set-WindowsReservedStorageState -State Disabled -ErrorAction SilentlyContinue | Out-Null } catch {}
     # memory manager: clear the pagefile at shutdown off (keep), large system cache off
     Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'LargeSystemCache' 0
+    # pin cmd + PowerShell (and VS dev prompts if VS is already installed) to the taskbar
+    Set-TaskbarShells
     & bcdedit.exe /set bootmenupolicy legacy 2>&1 | Out-Null
     & bcdedit.exe /timeout 10 2>&1 | Out-Null
 }
@@ -443,6 +489,8 @@ function Do-App-VS {
     } catch { Log "  install error: $($_.Exception.Message)" 'Orange' }
     Remove-Item $boot -Force -ErrorAction SilentlyContinue
     Log '  build from a "Developer Command Prompt for VS 2022" (has cl.exe on PATH)' 'Gray'
+    # now that the VS dev prompts exist, (re)pin shells incl. x64/x86 Native Tools prompts
+    Set-TaskbarShells
 }
 
 function Do-Sysinternals {
