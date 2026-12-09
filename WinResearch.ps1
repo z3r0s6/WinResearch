@@ -67,9 +67,9 @@ function Log($msg, $color = 'Gainsboro') {
 }
 function Reg($path, $name, $val, $type = 'DWord') {
     try {
-        if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
-        New-ItemProperty -Path $path -Name $name -Value $val -PropertyType $type -Force | Out-Null
-    } catch { Log "  reg fail $path\$name : $($_.Exception.Message)" 'Khaki' }
+        if (-not (Test-Path $path)) { New-Item -Path $path -Force -ErrorAction Stop | Out-Null }
+        New-ItemProperty -Path $path -Name $name -Value $val -PropertyType $type -Force -ErrorAction Stop | Out-Null
+    } catch { Log "  reg skip (protected): $(Split-Path $path -Leaf)\$name" 'Khaki' }
 }
 function SvcDisable($name) {
     $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
