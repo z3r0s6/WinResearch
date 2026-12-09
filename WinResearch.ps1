@@ -129,7 +129,8 @@ function Set-TaskbarShells {
     # Pin cmd + PowerShell to the taskbar (always), plus the VS x64/x86 dev prompts if VS is installed.
     # Uses the supported LayoutModification.xml taskbar layout -> applies at next sign-in.
     Log '  pinning shells to the taskbar (File Explorer + cmd + PowerShell [+ VS dev prompts])...'
-    $dir = Join-Path $Root 'Shells'
+    # shortcuts MUST live under a Start Menu folder or the taskbar layout engine rejects them
+    $dir = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WinResearch Shells'
     New-Item -ItemType Directory -Force $dir | Out-Null
     try {
         $ws = New-Object -ComObject WScript.Shell
