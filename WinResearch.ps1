@@ -239,7 +239,7 @@ function Do-Debloat {
     $svcs = 'DiagTrack','dmwappushservice','MapsBroker','lfsvc','RetailDemo','XblAuthManager','XblGameSave',
             'XboxNetApiSvc','XboxGipSvc','WMPNetworkSvc','Fax','wisvc','PhoneSvc','WalletService',
             'MessagingService','PcaSvc','diagnosticshub.standardcollector.service','WbioSrvc','SEMgrSvc',
-            'icssvc','DoSvc','SysMain','WSearch','TrkWks','WpcMonSvc','RmSvc','TabletInputService','stisvc',
+            'icssvc','DoSvc','SysMain','TrkWks','WpcMonSvc','RmSvc','TabletInputService','stisvc',
             'SharedAccess','CDPSvc','WerSvc',
             # extra idle-footprint trims (fewer running processes/threads on a lab VM)
             'Spooler','PrintNotify','WpnService','OneSyncSvc','CscService','AJRouter','RemoteRegistry',
