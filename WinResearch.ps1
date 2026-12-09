@@ -1172,14 +1172,14 @@ $btnApps.Add_Click({ $keys = @(); foreach ($a in $apps) { if ($appChecks[$a.Key]
 $btnScan.Add_Click({ Scan-Modules })
 $btnFull.Add_Click({
     $msg = "Full setup will apply ALL system tweaks and install ALL apps (7-Zip, Python, Notepad++, Sublime, HxD, DIE, Exeinfo, PE-bear, FLOSS, CFF, x64dbg, Sysinternals ~360 MB).`n`nThis downloads several hundred MB. Continue?"
-    if ([System.Windows.Forms.MessageBox]::Show($msg, 'WinResearch - Full setup', 'YesNo', 'Warning') -ne 'Yes') { return }
+    if ([System.Windows.Forms.MessageBox]::Show($form, $msg, 'WinResearch - Full setup', 'YesNo', 'Warning') -ne 'Yes') { return }
     foreach ($c in $checks.Values) { $c.Checked = $true }
     foreach ($c in $appChecks.Values) { $c.Checked = $true }
     $keys = @(); foreach ($m in $modules) { $keys += $m.Key }; foreach ($a in $apps) { $keys += $a.Key }
     Start-Run $keys
 })
 $btnRestart.Add_Click({
-    if ([System.Windows.Forms.MessageBox]::Show('Restart Windows now?','WinResearch','YesNo','Question') -eq 'Yes') {
+    if ([System.Windows.Forms.MessageBox]::Show($form, 'Restart Windows now?','WinResearch','YesNo','Question') -eq 'Yes') {
         Log 'Restarting in 5 seconds...' 'Yellow'; & shutdown.exe /r /t 5 /c 'WinResearch restart'
     }
 })
