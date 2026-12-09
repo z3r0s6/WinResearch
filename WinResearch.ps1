@@ -414,6 +414,34 @@ function Do-Copilot {
     Log '  Copilot + Recall + Windows AI disabled by policy; AI apps removed'
 }
 
+function Do-App-VS {
+    Log '=== Install Visual Studio Community 2022 (Desktop C++ / cl.exe) ===' 'DeepSkyBlue'
+    WT-Init
+    $boot = Join-Path $env:TEMP 'vs_community.exe'
+    Log '  downloading the Visual Studio bootstrapper...'
+    try { WT-Dl 'https://aka.ms/vs/17/release/vs_community.exe' $boot }
+    catch { Log "  download failed: $($_.Exception.Message)" 'Orange'; return }
+    Log '  installing - this pulls several GB and can take 20-60 min.' 'Yellow'
+    Log '  the window stays responsive; "Visual Studio Installer" shows progress.' 'Gray'
+    [System.Windows.Forms.Application]::DoEvents()
+    # NativeDesktop workload = IDE + MSVC; VC.Tools.x86.x64 ships ALL four cross-compilers
+    # (Hostx64\x64, Hostx64\x86, Hostx86\x64, Hostx86\x86) + Windows SDK + MSBuild + nmake
+    $vsArgs = @(
+        '--quiet','--wait','--norestart','--nocache',
+        '--add','Microsoft.VisualStudio.Workload.NativeDesktop','--includeRecommended',
+        '--add','Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+        '--add','Microsoft.VisualStudio.Component.VC.CMake.Project'
+    )
+    try {
+        $p = Start-Process $boot -ArgumentList $vsArgs -Wait -PassThru -ErrorAction Stop
+        if ($p.ExitCode -in 0,3010) { Log '  Visual Studio Community installed (cl.exe + x64/x86 cross-compilers)' 'LightGreen' }
+        elseif ($p.ExitCode -in 1602,1618) { Log '  install cancelled or another install was running' 'Orange' }
+        else { Log "  VS installer exit code $($p.ExitCode) - open 'Visual Studio Installer' to check" 'Orange' }
+    } catch { Log "  install error: $($_.Exception.Message)" 'Orange' }
+    Remove-Item $boot -Force -ErrorAction SilentlyContinue
+    Log '  build from a "Developer Command Prompt for VS 2022" (has cl.exe on PATH)' 'Gray'
+}
+
 function Do-Sysinternals {
     Log '=== Install Sysinternals Suite ===' 'DeepSkyBlue'
     $desktop = [Environment]::GetFolderPath('Desktop')
@@ -725,6 +753,7 @@ $Applied = @{
     app_floss   = { $d = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\FLOSS'; (Test-Path $d) -and (@(Get-ChildItem $d -Recurse -File -EA SilentlyContinue).Count -gt 0) }
     app_cff     = { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\Explorer Suite\CFF Explorer.exe') }
     app_x64dbg  = { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\x64dbg\release\x96dbg.exe') }
+    app_vs      = { $d = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC'; (Test-Path $d) -and (@(Get-ChildItem $d -Directory -EA SilentlyContinue).Count -gt 0) }
     app_sysint  = { $d = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Sysinternals'; (Test-Path $d) -and (@(Get-ChildItem $d -Filter *.exe -EA SilentlyContinue).Count -gt 50) }
 }
 function Test-Applied($key) {
@@ -812,6 +841,7 @@ $apps = @(
     @{ Key='app_floss';   Text='FLOSS  -  string deobfuscator'; Fn={ Do-App-FLOSS } }
     @{ Key='app_cff';     Text='CFF Explorer  -  PE editor'; Fn={ Do-App-CFF } }
     @{ Key='app_x64dbg';  Text='x64dbg  -  x64/x86 debugger'; Fn={ Do-App-x64dbg } }
+    @{ Key='app_vs';      Text='Visual Studio Community  -  C++ / cl.exe (x64+x86, ~GBs)'; Fn={ Do-App-VS } }
     @{ Key='app_sysint';  Text='Sysinternals Suite  -  pinned to This PC (~360 MB)'; Fn={ Do-Sysinternals } }
 )
 
@@ -929,12 +959,12 @@ $appsPanel = New-Object System.Windows.Forms.Panel
 $appsPanel.Location = '460,78'; $appsPanel.Size = '412,250'; $appsPanel.BackColor = $C_PANE
 $form.Controls.Add($appsPanel)
 $appChecks = @{}
-$ay = 10
+$ay = 8
 foreach ($a in $apps) {
     $cb = New-Object System.Windows.Forms.CheckBox
-    $cb.Text = $a.Text; $cb.Location = "12,$ay"; $cb.Size = '388,18'; $cb.Checked = $false
+    $cb.Text = $a.Text; $cb.Location = "12,$ay"; $cb.Size = '388,17'; $cb.Checked = $false
     $cb.ForeColor = $C_TXT; $cb.BackColor = $C_PANE
-    $appsPanel.Controls.Add($cb); $appChecks[$a.Key] = $cb; $ay += 20
+    $appsPanel.Controls.Add($cb); $appChecks[$a.Key] = $cb; $ay += 18
 }
 
 # (5) ACTION ROW
