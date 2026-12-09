@@ -144,7 +144,9 @@ function Do-RemoveBloat {
         'Microsoft.PowerAutomateDesktop','MicrosoftTeams','MSTeams','Clipchamp.Clipchamp',
         # --- Windows 11 extras ---
         'Microsoft.WidgetsPlatformRuntime','MicrosoftWindows.Client.WebExperience','Microsoft.Windows.DevHome',
-        'Microsoft.OutlookForWindows','MicrosoftCorporationII.QuickAssist','MicrosoftCorporationII.MicrosoftFamily'
+        'Microsoft.OutlookForWindows','MicrosoftCorporationII.QuickAssist','MicrosoftCorporationII.MicrosoftFamily',
+        # --- Microsoft Store (removed on request; App Installer/winget is kept) ---
+        'Microsoft.WindowsStore','Microsoft.StorePurchaseApp','Microsoft.Services.Store.Engagement'
     )
     foreach ($a in $bloat) {
         foreach ($p in @(Get-AppxPackage -Name $a -AllUsers -ErrorAction SilentlyContinue)) {
@@ -155,7 +157,7 @@ function Do-RemoveBloat {
             Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction SilentlyContinue | Out-Null
         }
     }
-    Log 'Kept: Store, Calculator, Photos, Notepad, Snip, Terminal, Sticky Notes, codecs.' 'Gray'
+    Log 'Store removed. Kept: Calculator, Photos, Notepad, Snip, Terminal, Sticky Notes, App Installer (winget), codecs.' 'Gray'
 }
 
 function Do-OneDrive {
@@ -313,7 +315,8 @@ function Do-Atlas {
     # Edge: no background mode, no startup boost (kills the idle msedge.exe processes)
     Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
     Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
-    # Store: no silent background app downloads
+    # Store: remove it + no silent background app downloads (winget/App Installer stays)
+    Reg 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore' 'RemoveWindowsStore' 1
     Reg 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore' 'AutoDownload' 2
     Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'PreInstalledAppsEverEnabled' 0
     # disable the Windows reserved-storage set-aside (frees a few GB)
