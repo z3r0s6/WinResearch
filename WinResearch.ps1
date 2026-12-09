@@ -157,6 +157,9 @@ function Set-TaskbarShells {
             $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$l`" />"; Log '  + x86 Native Tools (vcvars32)'
         }
     } catch { Log "  could not create shell shortcuts: $($_.Exception.Message)" 'Khaki'; return }
+    # This VM's Start Menu folder can deny standard users read; new subfolders inherit that deny, so the
+    # taskbar engine (runs as the user) can't resolve our .lnks. Force-grant BUILTIN\Users read+execute.
+    try { & icacls.exe "$dir" '/grant' '*S-1-5-32-545:(OI)(CI)RX' '/T' '/C' '/Q' | Out-Null; Log '  granted Users read on the shells folder' } catch {}
     $pinXml = $pins -join "`r`n"
     $xml = @"
 <?xml version="1.0" encoding="utf-8"?>
