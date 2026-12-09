@@ -128,25 +128,35 @@ function Set-Wallpaper {
 function Set-TaskbarShells {
     # Pin cmd + PowerShell to the taskbar (always), plus the VS x64/x86 dev prompts if VS is installed.
     # Uses the supported LayoutModification.xml taskbar layout -> applies at next sign-in.
-    Log '  pinning shells to the taskbar (File Explorer + cmd + PowerShell [+ VS dev prompts])...'
-    # shortcuts MUST live under a Start Menu folder or the taskbar layout engine rejects them
+    Log '  creating + pinning our own shells (cmd + PowerShell [+ VS x64/x86 build prompts])...'
+    # Build OUR OWN shortcuts in a user-readable Start Menu folder. We do NOT reuse Visual Studio's
+    # own Native Tools shortcuts - they live in a folder the standard user is denied read on, so the
+    # taskbar layout engine (runs as the user) can't resolve them. Ours run cmd /k vcvarsXX.bat directly.
     $dir = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WinResearch Shells'
     New-Item -ItemType Directory -Force $dir | Out-Null
+    $cmdExe = "$env:WINDIR\System32\cmd.exe"
+    $pins = @('        <taskbar:DesktopApp DesktopApplicationID="Microsoft.Windows.Explorer" />')
     try {
         $ws = New-Object -ComObject WScript.Shell
         $cmdLnk = Join-Path $dir 'Command Prompt.lnk'
-        $psLnk  = Join-Path $dir 'Windows PowerShell.lnk'
-        $s = $ws.CreateShortcut($cmdLnk); $s.TargetPath = "$env:WINDIR\System32\cmd.exe"; $s.Save()
-        $s = $ws.CreateShortcut($psLnk);  $s.TargetPath = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"; $s.Save()
+        $s = $ws.CreateShortcut($cmdLnk); $s.TargetPath = $cmdExe; $s.Save()
+        $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$cmdLnk`" />"
+        $psLnk = Join-Path $dir 'Windows PowerShell.lnk'
+        $s = $ws.CreateShortcut($psLnk); $s.TargetPath = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"; $s.Save()
+        $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$psLnk`" />"
+        # VS build prompts: our own shortcuts -> cmd /k vcvarsXX.bat (only if VS's vcvars are present)
+        $vcA = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build'
+        if (Test-Path (Join-Path $vcA 'vcvars64.bat')) {
+            $l = Join-Path $dir 'x64 Native Tools Command Prompt.lnk'
+            $s = $ws.CreateShortcut($l); $s.TargetPath = $cmdExe; $s.Arguments = "/k `"$vcA\vcvars64.bat`""; $s.IconLocation = "$cmdExe,0"; $s.Save()
+            $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$l`" />"; Log '  + x64 Native Tools (vcvars64)'
+        }
+        if (Test-Path (Join-Path $vcA 'vcvars32.bat')) {
+            $l = Join-Path $dir 'x86 Native Tools Command Prompt.lnk'
+            $s = $ws.CreateShortcut($l); $s.TargetPath = $cmdExe; $s.Arguments = "/k `"$vcA\vcvars32.bat`""; $s.IconLocation = "$cmdExe,0"; $s.Save()
+            $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$l`" />"; Log '  + x86 Native Tools (vcvars32)'
+        }
     } catch { Log "  could not create shell shortcuts: $($_.Exception.Message)" 'Khaki'; return }
-    $pins = @('        <taskbar:DesktopApp DesktopApplicationID="Microsoft.Windows.Explorer" />',
-              "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$cmdLnk`" />",
-              "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$psLnk`" />")
-    $vcDir = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Visual Studio 2022\Visual Studio Tools\VC'
-    foreach ($dp in 'x64 Native Tools Command Prompt for VS 2022.lnk','x86 Native Tools Command Prompt for VS 2022.lnk') {
-        $p = Join-Path $vcDir $dp
-        if (Test-Path $p) { $pins += "        <taskbar:DesktopApp DesktopApplicationLinkPath=`"$p`" />"; Log "  + $($dp -replace '\.lnk$','')" }
-    }
     $pinXml = $pins -join "`r`n"
     $xml = @"
 <?xml version="1.0" encoding="utf-8"?>
