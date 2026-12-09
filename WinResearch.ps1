@@ -207,9 +207,10 @@ function Do-RemoveBloat {
         'Microsoft.YourPhone','Microsoft.ZuneMusic','Microsoft.ZuneVideo','Microsoft.MSPaint','Microsoft.Messaging',
         'Microsoft.OneConnect','Microsoft.GamingApp','Microsoft.Todos','Microsoft.NetworkSpeedTest','Microsoft.CommsPhone',
         'Microsoft.PowerAutomateDesktop','MicrosoftTeams','MSTeams','Clipchamp.Clipchamp',
-        # --- Windows 11 extras ---
+        # --- Windows 11 extras (incl. 22H2-26H2) ---
         'Microsoft.WidgetsPlatformRuntime','MicrosoftWindows.Client.WebExperience','Microsoft.Windows.DevHome',
         'Microsoft.OutlookForWindows','MicrosoftCorporationII.QuickAssist','MicrosoftCorporationII.MicrosoftFamily',
+        'Microsoft.StartExperiencesApp','MicrosoftWindows.CrossDevice',
         # --- Microsoft Store (removed on request; App Installer/winget is kept) ---
         'Microsoft.WindowsStore','Microsoft.StorePurchaseApp','Microsoft.Services.Store.Engagement'
     )
@@ -376,6 +377,10 @@ function Do-Atlas {
     # hide Widgets, Chat and Task View buttons on the taskbar
     Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa' 0
     Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarMn' 0
+    # Win 11 Start menu: kill the "Recommended" section (recent files + app ads) and iris/personalized-site recommendations
+    Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'HideRecommendedSection' 1
+    Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'HideRecommendedPersonalizedSites' 1
+    Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations' 0
     # --- trim background processes / RAM ---
     # Edge: no background mode, no startup boost (kills the idle msedge.exe processes)
     Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
@@ -474,7 +479,7 @@ function Do-Copilot {
     } catch {}
     if (Get-Service -Name WSAIFabricSvc -ErrorAction SilentlyContinue) { try { Set-Service WSAIFabricSvc -StartupType Disabled -ErrorAction SilentlyContinue } catch {} }
     # remove the Copilot / CoreAI app(s) if present
-    foreach ($n in 'Microsoft.Copilot','Microsoft.Windows.Ai.Copilot.Provider','Microsoft.Windows.Copilot','MicrosoftWindows.Client.CoPilot','MicrosoftWindows.Client.CoreAI') {
+    foreach ($n in 'Microsoft.Copilot','Microsoft.Windows.Ai.Copilot.Provider','Microsoft.Windows.Copilot','MicrosoftWindows.Client.CoPilot','MicrosoftWindows.Client.CoreAI','Microsoft.AIFabric*') {
         foreach ($p in @(Get-AppxPackage -Name $n -AllUsers)) {
             try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop; Log "  removed $($p.Name)" }
             catch { foreach ($q in @(Get-AppxPackage -Name $n)) { try { Remove-AppxPackage -Package $q.PackageFullName -ErrorAction Stop; Log "  removed (user) $($q.Name)" } catch {} } }
