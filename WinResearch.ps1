@@ -465,6 +465,12 @@ function Do-Copilot {
 
 function Do-App-VS {
     Log '=== Install Visual Studio Community 2022 (Desktop C++ / cl.exe) ===' 'DeepSkyBlue'
+    $msvc = 'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC'
+    if ((Test-Path $msvc) -and (@(Get-ChildItem $msvc -Directory -EA SilentlyContinue).Count -gt 0)) {
+        Log '  already installed - skipping download; pinning the x64/x86 dev prompts' 'LightGreen'
+        Set-TaskbarShells
+        return
+    }
     WT-Init
     $boot = Join-Path $env:TEMP 'vs_community.exe'
     Log '  downloading the Visual Studio bootstrapper...'
