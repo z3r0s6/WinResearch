@@ -163,10 +163,17 @@ $pinXml
   </CustomTaskbarLayoutCollection>
 </LayoutModificationTemplate>
 "@
+    # stable machine-wide copy for the policy to point at
+    $xmlStable = Join-Path $Root 'LayoutModification.xml'
+    Set-Content -Path $xmlStable -Value $xml -Encoding UTF8
+    # per-user copy: applies on a FRESH profile's first logon
     $shellDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell'
     New-Item -ItemType Directory -Force $shellDir | Out-Null
     Set-Content -Path (Join-Path $shellDir 'LayoutModification.xml') -Value $xml -Encoding UTF8
-    Log '  taskbar layout written - sign out and back in (or reboot) to see the pinned shells' 'Gray'
+    # machine policy: applies to the CURRENT/existing profile at next logon (taskbar only; Start is NOT locked)
+    Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'StartLayoutFile' $xmlStable 'ExpandString'
+    Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' 'LockedStartLayout' 0
+    Log '  taskbar layout set (policy + per-user) - sign out / reboot to see the pinned shells' 'Gray'
 }
 
 # ---------- modules ----------
