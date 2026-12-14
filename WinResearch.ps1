@@ -10,12 +10,24 @@
       irm https://raw.githubusercontent.com/z3r0s6/WinResearch/main/WinResearch.ps1 | iex
 #>
 
-param([switch]$NoGui)   # -NoGui: load functions only (used by the background worker runspace)
+param(
+    [switch]$NoGui,      # load functions only (used by the background worker runspace)
+    # ---- engine mode (used by WinResearch.exe; prints "L|Color|text" / "S|key|0-1|when" lines) ----
+    [string]$Run,        # comma list of module/app keys to run, e.g. -Run bloat,debloat,app_7zip
+    [switch]$Status,     # print the done/not-done state of every module + app
+    [switch]$Startup,    # banner + wallpaper + status + Defender status (exe start-up)
+    [string]$Defender    # off | on | status
+)
+$script:EngineMode = [bool]($Run -or $Status -or $Startup -or $Defender)
 
 # ---------- self-elevate (works for a local file AND for `irm ... | iex`) ----------
 $SelfUrl = 'https://raw.githubusercontent.com/z3r0s6/WinResearch/main/WinResearch.ps1'
 $id = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-if (-not $id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+$script:IsAdmin = $id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($script:EngineMode -and -not $script:IsAdmin -and -not $Status) {
+    [Console]::Out.WriteLine('L|Orange|WinResearch engine must run as Administrator.'); exit 1
+}
+if (-not $script:EngineMode -and -not $script:IsAdmin) {
     $self = $PSCommandPath
     if (-not $self) {
         # launched from memory (irm | iex): download a copy so the elevated run has a real file
@@ -56,6 +68,7 @@ $script:WK = $null           # active background worker (runspace + timer), or $
 function Log($msg, $color = 'Gainsboro') {
     $line = "$(Get-Date -Format 'HH:mm:ss')  $msg"
     try { Add-Content -Path $LogFile -Value $line } catch {}
+    if ($script:EngineMode) { [Console]::Out.WriteLine("L|$color|$line"); return }
     if ($script:LogQueue) { $script:LogQueue.Enqueue(@{ L = $line; C = $color }); return }
     if ($script:LogBox) {
         $script:LogBox.SelectionStart = $script:LogBox.TextLength
@@ -74,7 +87,7 @@ function Reg($path, $name, $val, $type = 'DWord') {
 function SvcDisable($name) {
     $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
     if (Test-Path $k) {
-        Stop-Service $name -Force -ErrorAction SilentlyContinue
+        Stop-Service $name -Force -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
         try { Set-ItemProperty $k Start 4 -ErrorAction Stop } catch { & sc.exe config $name start= disabled | Out-Null }
         Log "  service disabled: $name"
     }
@@ -229,9 +242,16 @@ function Do-RemoveBloat {
 function Do-OneDrive {
     Log '=== Remove OneDrive (full) ===' 'DeepSkyBlue'
     Stop-Process -Name OneDrive,FileCoAuth -Force -ErrorAction SilentlyContinue
-    foreach ($p in "$env:LOCALAPPDATA\Microsoft\OneDrive\onedrive.exe","$env:SystemRoot\SysWOW64\OneDriveSetup.exe","$env:SystemRoot\System32\OneDriveSetup.exe") {
-        if (Test-Path $p) { Start-Process $p '/uninstall' -Wait; Log "  uninstalled via $(Split-Path $p -Leaf)" }
-    }
+    # Use OneDriveSetup.exe only - OneDrive.exe itself refuses to run elevated ("can't be run using
+    # full administrator rights" popup on Win 11). Win 10 keeps it in SysWOW64/System32; per-user
+    # installs keep a copy in the versioned LocalAppData folder.
+    $setups = @("$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe")
+    $setups += @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\OneDrive\*\OneDriveSetup.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    $hasOd = (Test-Path "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe") -or (Test-Path "${env:ProgramFiles}\Microsoft OneDrive\OneDrive.exe") -or (Test-Path "${env:ProgramFiles(x86)}\Microsoft OneDrive\OneDrive.exe")
+    if ($hasOd) {
+        $p = $setups | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($p) { Start-Process $p '/uninstall' -Wait; Log "  uninstalled via $(Split-Path $p -Leaf)" }
+    } else { Log '  OneDrive app not installed - cleaning leftovers only' 'Gray' }
     Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' 'DisableFileSyncNGSC' 1
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'OneDrive' -ErrorAction SilentlyContinue
     # remove from Explorer navigation pane
@@ -447,7 +467,7 @@ function Do-NoUpdate {
     Reg $ux 'FlightSettingsMaxPauseDays' 3650
     # lock services + tasks, wipe staged downloads
     foreach ($s in 'wuauserv','UsoSvc','WaaSMedicSvc','uhssvc','BITS','DoSvc') {
-        Stop-Service $s -Force -ErrorAction SilentlyContinue
+        Stop-Service $s -Force -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
         $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$s"
         if (Test-Path $k) { try { Set-ItemProperty $k Start 4 -ErrorAction Stop } catch { & sc.exe config $s start= disabled | Out-Null } }
     }
@@ -649,16 +669,35 @@ function Do-App-7zip {
         Log '  7-Zip: OK' 'LightGreen'
     } catch { Log "  7-Zip: FAILED - $($_.Exception.Message)" 'Orange' }
 }
+# real python.org install (NOT the MS Store "python.exe" stub in WindowsApps, which only opens the Store)
+function Find-RealPython {
+    Get-ChildItem 'C:\Program Files\Python3*\python.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+# delete the App Execution Alias stubs (python.exe / python3.exe) so typing "python" never opens the Store
+function Remove-PyStoreStub {
+    foreach ($n in 'python.exe', 'python3.exe') {
+        $stub = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\$n"
+        if (Test-Path $stub) { Remove-Item $stub -Force -ErrorAction SilentlyContinue; Log "  removed MS Store alias stub: $n" 'Gray' }
+    }
+}
 function Do-App-Python {
-    Log '=== Install Python 3 ===' 'DeepSkyBlue'; WT-Init
+    Log '=== Install Python 3.12 (python.org, not MS Store) ===' 'DeepSkyBlue'; WT-Init
     $force = [bool]$script:ForceRun
-    $pyHave = [bool](Get-ChildItem 'C:\Program Files\Python3*\python.exe' -ErrorAction SilentlyContinue) -or [bool](Get-Command python.exe -ErrorAction SilentlyContinue)
-    if ($pyHave -and -not $force) { Log '  Python: already installed, skip' 'Gray'; return }
+    Remove-PyStoreStub
+    $have = Find-RealPython
+    if ($have -and -not $force) { Log "  Python: already installed ($($have.FullName)), skip" 'Gray'; return }
     try {
-        Log '  downloading 3.12.7 (sets PATH)...'
-        $e = Join-Path (WT-Tmp) 'py.exe'; WT-Dl 'https://www.python.org/ftp/python/3.12.7/python-3.12.7-amd64.exe' $e
-        Start-Process $e -ArgumentList '/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_test=0' -Wait
-        Log '  Python 3.12: OK' 'LightGreen'
+        $ProgressPreference = 'SilentlyContinue'
+        $e = Join-Path $env:TEMP 'py312.exe'
+        Log '  downloading python-3.12.10-amd64.exe from python.org...'
+        WT-Dl 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' $e
+        Log '  installing silently (all users, adds to PATH)...'
+        $p = Start-Process $e -ArgumentList '/quiet InstallAllUsers=1 PrependPath=1 Include_test=0' -Wait -PassThru
+        Remove-Item $e -Force -ErrorAction SilentlyContinue
+        $py = Find-RealPython
+        if (-not $py) { throw "installer exit code $($p.ExitCode), python.exe not found in Program Files" }
+        $ver = (& $py.FullName --version 2>&1) -join ' '
+        Log "  Python: OK - $ver -> $($py.FullName) (on PATH for new windows)" 'LightGreen'
     } catch { Log "  Python: FAILED - $($_.Exception.Message)" 'Orange' }
 }
 function Do-App-NPP {
@@ -826,7 +865,7 @@ $Applied = @{
     copilot  = { (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot' -EA SilentlyContinue).TurnOffWindowsCopilot -eq 1 }
     nowm     = { (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -EA SilentlyContinue).PaintDesktopVersion -eq 0 }
     app_7zip    = { Test-Path (Join-Path $env:ProgramFiles '7-Zip\7z.exe') }
-    app_python  = { [bool](Get-ChildItem 'C:\Program Files\Python3*\python.exe' -EA SilentlyContinue) -or [bool](Get-Command python.exe -EA SilentlyContinue) }
+    app_python  = { [bool](Find-RealPython) }   # ignores the MS Store stub on purpose
     app_npp     = { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\Notepad++\notepad++.exe') }
     app_sublime = { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\SublimeText\sublime_text.exe') }
     app_hxd     = { Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tools\HxD\HxD.exe') }
@@ -928,6 +967,52 @@ $apps = @(
     @{ Key='app_sysint';  Text='Sysinternals Suite  -  pinned to This PC (~360 MB)'; Fn={ Do-Sysinternals } }
 )
 
+# Real OS label. Win 11 still says "Windows 10" in ProductName (MS quirk) -> use the build number.
+# Old Win 10 builds (<= 2004) have no DisplayVersion -> fall back to ReleaseId.
+function Get-OSLabel {
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $name = "$($cv.ProductName)"; $build = 0; [void][int]::TryParse("$($cv.CurrentBuild)", [ref]$build)
+    if ($build -ge 22000) { $name = $name -replace 'Windows 10', 'Windows 11' }
+    $ver = "$($cv.DisplayVersion)"; if (-not $ver) { $ver = "$($cv.ReleaseId)" }
+    "$name $ver (build $build)".Trim()
+}
+
+# ---------- engine mode: driven by WinResearch.exe, no PowerShell window/GUI ----------
+if ($script:EngineMode) {
+    try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+    $ErrorView = 'CategoryView'; $ProgressPreference = 'SilentlyContinue'
+    function Emit-Status {
+        foreach ($m in (@($modules) + @($apps))) {
+            $c = Test-Applied $m.Key
+            $d = 0; if ($c.Done) { $d = 1 }
+            [Console]::Out.WriteLine("S|$($m.Key)|$d|$($c.When)")
+        }
+    }
+    if ($Startup) {
+        Log "WinResearch ready. OS: $(Get-OSLabel)" 'LightGreen'
+        try { Set-Wallpaper } catch { Log "wallpaper skipped: $($_.Exception.Message)" 'Gray' }
+        Emit-Status; Defender-Status
+    }
+    if ($Status) { Emit-Status }
+    if ($Defender) {
+        switch ($Defender.ToLower()) { 'off' { Defender-Set $true } 'on' { Defender-Set $false } default { Defender-Status } }
+    }
+    if ($Run) {
+        $ran = 0
+        foreach ($key in ($Run -split '[,; ]+' | Where-Object { $_ })) {
+            $m = (@($modules) + @($apps)) | Where-Object { $_.Key -eq $key } | Select-Object -First 1
+            if (-not $m) { Log "unknown item: $key" 'Khaki'; continue }
+            try { & $m.Fn; if ($key -notlike 'app_*') { Save-State $key }; $ran++ }
+            catch { Log "ERROR in ${key}: $($_.Exception.Message)" 'Orange' }
+        }
+        Log ''
+        $tail = ''; if ($ran -gt 0) { $tail = 'Restart Windows to apply.' }
+        Log "Finished: $ran item(s) processed. $tail" 'LightGreen'
+        Emit-Status
+    }
+    exit 0
+}
+
 # ---- palette: monochrome brushed-steel on black (no coloured accent; contrast + weight do the work) ----
 $C_BG    = [System.Drawing.Color]::FromArgb(10, 11, 13)     # near-black window
 $C_PANE  = [System.Drawing.Color]::FromArgb(18, 20, 25)     # section panel
@@ -1007,10 +1092,8 @@ $hdr.ForeColor = $C_TXT; $hdr.Location = '26,10'; $hdr.AutoSize = $true; $hdrBan
 $tag = New-Object System.Windows.Forms.Label
 $tag.Text = 'research vm toolkit'; $tag.Font = New-Object System.Drawing.Font('Consolas', 9)
 $tag.ForeColor = $C_MUT; $tag.Location = '172,18'; $tag.AutoSize = $true; $hdrBand.Controls.Add($tag)
-$osName = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').ProductName
-$osVer  = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion
 $pill = New-Object System.Windows.Forms.Label
-$pill.Text = "ADMIN  -  $osName $osVer"; $pill.Location = '560,16'; $pill.Size = '312,16'
+$pill.Text = "ADMIN  -  $(Get-OSLabel)"; $pill.Location = '560,16'; $pill.Size = '312,16'
 $pill.ForeColor = $C_MUT; $pill.Font = New-Object System.Drawing.Font('Consolas', 8.5); $pill.TextAlign = 'MiddleRight'; $pill.Anchor = 'Top,Right'
 $hdrBand.Controls.Add($pill)
 $rule = New-Object System.Windows.Forms.Panel
@@ -1184,7 +1267,7 @@ $btnRestart.Add_Click({
     }
 })
 
-Log "WinResearch ready. OS: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').ProductName) $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)" 'LightGreen'
+Log "WinResearch ready. OS: $(Get-OSLabel)" 'LightGreen'
 Set-Wallpaper
 Scan-Modules
 Defender-Status
