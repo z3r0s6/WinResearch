@@ -174,6 +174,12 @@ function Set-TaskbarShells {
     # taskbar engine (runs as the user) can't resolve our .lnks. Force-grant BUILTIN\Users read+execute.
     try { & icacls.exe "$dir" '/grant' '*S-1-5-32-545:(OI)(CI)RX' '/T' '/C' '/Q' | Out-Null; Log '  granted Users read on the shells folder' } catch {}
     $pinXml = $pins -join "`r`n"
+    # Win 10 only: an empty Start tile grid (no tiles, no promo pins). Win 11 ignores this XML part.
+    $startXml = ''
+    if ((Get-OSBuild) -lt 22000) {
+        $startXml = '  <LayoutOptions StartTileGroupCellWidth="6" />' + "`r`n" +
+                    '  <DefaultLayoutOverride><StartLayoutCollection><defaultlayout:StartLayout GroupCellWidth="6" /></StartLayoutCollection></DefaultLayoutOverride>'
+    }
     $xml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <LayoutModificationTemplate Version="1"
@@ -181,6 +187,7 @@ function Set-TaskbarShells {
   xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"
   xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"
   xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout">
+$startXml
   <CustomTaskbarLayoutCollection PinListPlacement="Replace">
     <defaultlayout:TaskbarLayout>
       <taskbar:TaskbarPinList>
@@ -224,6 +231,12 @@ function Do-RemoveBloat {
         'Microsoft.WidgetsPlatformRuntime','MicrosoftWindows.Client.WebExperience','Microsoft.Windows.DevHome',
         'Microsoft.OutlookForWindows','MicrosoftCorporationII.QuickAssist','MicrosoftCorporationII.MicrosoftFamily',
         'Microsoft.StartExperiencesApp','MicrosoftWindows.CrossDevice',
+        'Microsoft.MicrosoftStickyNotes','Microsoft.ScreenSketch',
+        # --- promo apps / pinned "install me" stubs (LinkedIn, Spotify, games, social) ---
+        '7EE7776C.LinkedInforWindows','SpotifyAB.SpotifyMusic','Disney.37853FC22B2CE','Facebook.Facebook*',
+        'Facebook.InstagramBeta','BytedancePte.Ltd.TikTok','AmazonVideo.PrimeVideo','king.com.*',
+        '*.Netflix','*.Twitter','*.HiddenCity','*.MarchofEmpires','*.Asphalt8Airborne','*.DisneyMagicKingdoms',
+        'Microsoft.MicrosoftJournal','Microsoft.Windows.Photos.DLC*','Microsoft.ZuneVideo',
         # --- Microsoft Store (removed on request; App Installer/winget is kept) ---
         'Microsoft.WindowsStore','Microsoft.StorePurchaseApp','Microsoft.Services.Store.Engagement'
     )
@@ -232,11 +245,41 @@ function Do-RemoveBloat {
             try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop; Log "  removed $($p.Name)" }
             catch { try { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop; Log "  removed (user) $($p.Name)" } catch {} }
         }
-        Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq $a | ForEach-Object {
+        Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like $a | ForEach-Object {
             Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction SilentlyContinue | Out-Null
         }
     }
-    Log 'Store removed. Kept: Calculator, Photos, Notepad, Snip, Terminal, Sticky Notes, App Installer (winget), codecs.' 'Gray'
+    Log 'Store, Sticky Notes, Snip & Sketch removed. Kept: Calculator, Photos, Notepad, Terminal, App Installer (winget), codecs.' 'Gray'
+    Clear-StartPins
+}
+
+function Get-OSBuild { $b = 0; [void][int]::TryParse("$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild)", [ref]$b); $b }
+
+# Remove every Start menu pin/tile (incl. LinkedIn / To Do / School Essentials promo tiles).
+function Clear-StartPins {
+    Log '  clearing all Start menu pins...'
+    if ((Get-OSBuild) -lt 22000) {
+        # Win 10: write the layout (empty tile grid + our taskbar shells), lock Start to it once so
+        # Explorer rebuilds the tile grid from it, then unlock so pins can be added again by hand.
+        Set-TaskbarShells
+        $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer'
+        Reg $pol 'LockedStartLayout' 1
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 6
+        Reg $pol 'LockedStartLayout' 0
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+        Log '  Win 10: Start tiles cleared (you can still pin things yourself)' 'Gray'
+    } else {
+        # Win 11: ConfigureStartPins policy with an empty list, then drop the cached pin file so
+        # Start rebuilds from the (empty) policy instead of the default promo pins.
+        $s = 'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Start'
+        Reg $s 'ConfigureStartPins' '{"pinnedList":[]}' 'String'
+        Reg $s 'ConfigureStartPins_ProviderSet' 1
+        $ls = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState'
+        foreach ($f in 'start2.bin', 'start.bin') { Remove-Item (Join-Path $ls $f) -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Name StartMenuExperienceHost -Force -ErrorAction SilentlyContinue
+        Log '  Win 11: Start pins cleared (applies fully after sign-out / restart)' 'Gray'
+    }
 }
 
 function Do-OneDrive {
@@ -938,7 +981,7 @@ function Defender-Set([bool]$off) {
 
 # ---------- GUI ----------
 $modules = @(
-    @{ Key='bloat';   Text='Remove bloat apps (Xbox, Bing, Teams, Widgets, Your Phone...)'; Fn={ Do-RemoveBloat } }
+    @{ Key='bloat';   Text='Remove bloat apps + all Start pins (Xbox, Teams, LinkedIn...)'; Fn={ Do-RemoveBloat } }
     @{ Key='debloat'; Text='Debloat: telemetry, app permissions OFF, services + tasks'; Fn={ Do-Debloat } }
     @{ Key='atlas';   Text='Tweaks: performance, privacy, Win11 shell, power, boot menu'; Fn={ Do-Atlas } }
     @{ Key='quick';   Text='Remove Quick Access, show file extensions + hidden items'; Fn={ Do-QuickAccess } }
@@ -1019,7 +1062,7 @@ $C_PANE  = [System.Drawing.Color]::FromArgb(18, 20, 25)     # section panel
 $C_PANE2 = [System.Drawing.Color]::FromArgb(24, 27, 33)     # raised surface (header / primary btn)
 $C_LOG   = [System.Drawing.Color]::FromArgb(7, 8, 10)       # console inset
 $C_TXT   = [System.Drawing.Color]::FromArgb(231, 235, 240)  # bright steel-white text
-$C_MUT   = [System.Drawing.Color]::FromArgb(112, 120, 132)  # muted text
+$C_MUT   = [System.Drawing.Color]::FromArgb(148, 156, 168)  # muted text (6.2:1 on the panes, WCAG AA)
 $C_BORD  = [System.Drawing.Color]::FromArgb(36, 40, 48)     # hairline border
 $C_ACC   = [System.Drawing.Color]::FromArgb(176, 186, 198)  # brushed-steel silver
 $C_ACCH  = [System.Drawing.Color]::FromArgb(208, 215, 224)  # bright silver (hover)
@@ -1066,17 +1109,14 @@ $form.AutoScroll = $true   # safety net on very short displays
 try { $waH = [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea.Height
       if ($form.Height -gt $waH) { $form.Height = $waH } } catch {}
 
-$fKick  = New-Object System.Drawing.Font('Consolas', 10, [System.Drawing.FontStyle]::Bold)
+$fKick  = New-Object System.Drawing.Font('Segoe UI Semibold', 10.5)
 $fSmall  = New-Object System.Drawing.Font('Segoe UI', 8.5)
 
-# section kicker: steel accent strip + mono ALL-CAPS label, added to the form
+# section heading: sentence case, UI font, no decorative stripe
 function Add-Kicker($text, $x, $y) {
-    $strip = New-Object System.Windows.Forms.Panel
-    $strip.Location = "$($x-10),$($y+2)"; $strip.Size = '3,12'; $strip.BackColor = $C_ACC
-    $form.Controls.Add($strip)
     $lbl = New-Object System.Windows.Forms.Label
     $lbl.Text = $text; $lbl.Font = $fKick; $lbl.ForeColor = $C_ACC
-    $lbl.Location = "$x,$y"; $lbl.AutoSize = $true
+    $lbl.Location = "$($x-10),$($y-2)"; $lbl.AutoSize = $true
     $form.Controls.Add($lbl)
 }
 
@@ -1084,27 +1124,25 @@ function Add-Kicker($text, $x, $y) {
 $hdrBand = New-Object System.Windows.Forms.Panel
 $hdrBand.Location = '0,0'; $hdrBand.Size = '890,48'; $hdrBand.BackColor = $C_PANE2; $hdrBand.Anchor = 'Top,Left,Right'
 $form.Controls.Add($hdrBand)
-$mark = New-Object System.Windows.Forms.Panel
-$mark.Location = '14,9'; $mark.Size = '4,30'; $mark.BackColor = $C_ACC; $hdrBand.Controls.Add($mark)
 $hdr = New-Object System.Windows.Forms.Label
 $hdr.Text = 'WinResearch'; $hdr.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
-$hdr.ForeColor = $C_TXT; $hdr.Location = '26,10'; $hdr.AutoSize = $true; $hdrBand.Controls.Add($hdr)
+$hdr.ForeColor = $C_TXT; $hdr.Location = '16,10'; $hdr.AutoSize = $true; $hdrBand.Controls.Add($hdr)
 $tag = New-Object System.Windows.Forms.Label
-$tag.Text = 'research vm toolkit'; $tag.Font = New-Object System.Drawing.Font('Consolas', 9)
-$tag.ForeColor = $C_MUT; $tag.Location = '172,18'; $tag.AutoSize = $true; $hdrBand.Controls.Add($tag)
+$tag.Text = 'lab VM setup'; $tag.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$tag.ForeColor = $C_MUT; $tag.Location = '162,19'; $tag.AutoSize = $true; $hdrBand.Controls.Add($tag)
 $pill = New-Object System.Windows.Forms.Label
 $pill.Text = "ADMIN  -  $(Get-OSLabel)"; $pill.Location = '560,16'; $pill.Size = '312,16'
-$pill.ForeColor = $C_MUT; $pill.Font = New-Object System.Drawing.Font('Consolas', 8.5); $pill.TextAlign = 'MiddleRight'; $pill.Anchor = 'Top,Right'
+$pill.ForeColor = $C_MUT; $pill.Font = New-Object System.Drawing.Font('Segoe UI', 8.5); $pill.TextAlign = 'MiddleRight'; $pill.Anchor = 'Top,Right'
 $hdrBand.Controls.Add($pill)
 $rule = New-Object System.Windows.Forms.Panel
 $rule.Location = '0,48'; $rule.Size = '890,1'; $rule.BackColor = $C_BORD; $rule.Anchor = 'Top,Left,Right'
 $form.Controls.Add($rule)
 
 # (2) SECTION KICKERS (two columns)
-Add-Kicker 'SYSTEM TWEAKS' 28 58
-Add-Kicker 'APPS' 470 58
+Add-Kicker 'System tweaks' 28 58
+Add-Kicker 'Apps' 470 58
 $appsNote = New-Object System.Windows.Forms.Label
-$appsNote.Text = '-> installs to Desktop\Tools  (Sysinternals: own folder)'; $appsNote.Location = '520,59'; $appsNote.Size = '352,16'
+$appsNote.Text = 'Installed to Desktop\Tools. Sysinternals gets its own folder.'; $appsNote.Location = '510,59'; $appsNote.Size = '362,16'
 $appsNote.ForeColor = $C_MUT; $appsNote.Font = $fSmall; $form.Controls.Add($appsNote)
 
 # (3) LEFT PANEL - system tweaks (default ON)
@@ -1147,9 +1185,9 @@ $btnAppNone.Add_Click({ foreach ($c in $appChecks.Values) { $c.Checked = $false 
 $btnApps = New-Primary 'Install apps' 128; $btnApps.Location = '744,338'; $form.Controls.Add($btnApps)
 
 # (6) WINDOWS DEFENDER
-Add-Kicker 'WINDOWS DEFENDER' 28 378
+Add-Kicker 'Windows Defender' 28 378
 $defHint = New-Object System.Windows.Forms.Label
-$defHint.Text = '- Tamper Protection off first, then reboot to apply'; $defHint.Location = '210,379'; $defHint.Size = '400,16'
+$defHint.Text = 'Turn Tamper Protection off first, then reboot to apply.'; $defHint.Location = '160,380'; $defHint.Size = '400,16'
 $defHint.ForeColor = $C_MUT; $defHint.Font = $fSmall; $form.Controls.Add($defHint)
 $defPanel = New-Object System.Windows.Forms.Panel
 $defPanel.Location = '18,398'; $defPanel.Size = '854,46'; $defPanel.BackColor = $C_PANE
@@ -1162,7 +1200,7 @@ $bTp.Add_Click({ Start-Process 'windowsdefender://threatsettings'; Log 'Opened W
 $defPanel.Controls.AddRange(@($bOff,$bOn,$bSt,$bTp))
 
 # (7) ACTIVITY LOG
-Add-Kicker 'ACTIVITY LOG' 28 456
+Add-Kicker 'Activity log' 28 456
 $log = New-Object System.Windows.Forms.RichTextBox
 $log.Location = '18,476'; $log.Size = '854,184'; $log.ReadOnly = $true; $log.BorderStyle = 'None'
 $log.BackColor = $C_LOG; $log.ForeColor = [System.Drawing.Color]::FromArgb(206, 210, 216)

@@ -33,7 +33,7 @@ Either way you choose what to do:
 
 The left side is system tweaks, on by default:
 
-- Removes the usual bloat apps (Xbox, Bing, Skype, Maps, Your Phone, and so on)
+- Removes the usual bloat apps (Xbox, Bing, Skype, Maps, Your Phone, Sticky Notes, Snip & Sketch, LinkedIn and other promo apps) and clears every Start menu pin
 - Strips telemetry: Cortana, Camera and Get Help nags, DiagTrack and friends, plus the scheduled tasks behind them
 - Performance, privacy, power-plan and boot-menu tweaks
 - Clears Quick Access and recent history, turns on file extensions and hidden items
@@ -48,7 +48,20 @@ The right side is apps, off by default, each its own checkbox. Everything lands 
 
 7-Zip, Python 3.12 (from python.org, on PATH - never the Microsoft Store stub), Notepad++, Sublime Text, HxD, Detect It Easy, Exeinfo PE, PE-bear, FLOSS, CFF Explorer, x64dbg, Visual Studio Community (C++ / cl.exe), and the Sysinternals Suite (which gets its own pinned folder).
 
-There is also a Defender panel with straightforward Off, On and Status buttons and a shortcut to Tamper Protection. Nothing is hidden from you here. Windows Security still shows the real state the whole time. Turn Tamper Protection off first, then reboot for the policy to fully take.
+## Windows Defender
+
+WinResearch does not need Defender off. Every tweak and app installs fine with it on, and nothing turns it off for you. The Defender panel is optional. Use it when you are going to open real malware samples, because Defender deletes them before you can look at them.
+
+**Defender OFF needs Tamper Protection off first.** Windows blocks the change while Tamper Protection is on. The steps:
+
+1. Click **Open Tamper Protection** and set Tamper Protection to **Off** in Windows Security.
+2. Click **Defender OFF**. This turns off real-time, cloud, behaviour and script scanning together.
+3. **Restart the VM.** The policy only fully takes effect after a reboot.
+4. Click **Status** to check. It should say real-time protection is OFF.
+
+**Defender ON** puts everything back. Nothing is hidden: Windows Security keeps showing the real state the whole time.
+
+Before running live samples, take a VM snapshot and keep the VM's network on host-only or disconnected.
 
 ## How it behaves
 

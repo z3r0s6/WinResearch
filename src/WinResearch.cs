@@ -31,7 +31,7 @@ namespace WinResearch
     {
         // keys MUST match $modules / $apps in WinResearch.ps1
         readonly Item[] Modules = {
-            new Item("bloat",    "Remove bloat apps (Xbox, Bing, Teams, Widgets, Your Phone...)"),
+            new Item("bloat",    "Remove bloat apps + all Start pins (Xbox, Teams, LinkedIn...)"),
             new Item("debloat",  "Debloat: telemetry, app permissions OFF, services + tasks"),
             new Item("atlas",    "Tweaks: performance, privacy, Win11 shell, power, boot menu"),
             new Item("quick",    "Remove Quick Access, show file extensions + hidden items"),
@@ -61,14 +61,14 @@ namespace WinResearch
         // palette: monochrome brushed steel on black (same as the PowerShell GUI)
         static readonly Color C_BG = Color.FromArgb(10, 11, 13), C_PANE = Color.FromArgb(18, 20, 25),
             C_PANE2 = Color.FromArgb(24, 27, 33), C_LOG = Color.FromArgb(7, 8, 10),
-            C_TXT = Color.FromArgb(231, 235, 240), C_MUT = Color.FromArgb(112, 120, 132),
+            C_TXT = Color.FromArgb(231, 235, 240), C_MUT = Color.FromArgb(148, 156, 168),
             C_BORD = Color.FromArgb(36, 40, 48), C_ACC = Color.FromArgb(176, 186, 198),
             C_HOV = Color.FromArgb(32, 36, 43), C_GRN = Color.FromArgb(60, 107, 82),
             C_RED = Color.FromArgb(143, 62, 54), H_GRN = Color.FromArgb(76, 130, 101),
             H_RED = Color.FromArgb(170, 78, 69);
 
         RichTextBox log;
-        Label statusLbl;
+        Label statusLbl, busyLbl;
         readonly List<Control> busyCtrls = new List<Control>();
         Process proc;
         string engine;
@@ -100,6 +100,10 @@ namespace WinResearch
             b.FlatAppearance.MouseOverBackColor = hover; b.FlatAppearance.MouseDownBackColor = back;
             b.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
             b.Cursor = Cursors.Hand; b.UseVisualStyleBackColor = false;
+            // visible keyboard focus (R-32): white 2px border while focused, restore on leave
+            int bw = border; Color bc = border > 0 ? borderCol : back;
+            b.GotFocus += delegate { b.FlatAppearance.BorderSize = 2; b.FlatAppearance.BorderColor = Color.White; };
+            b.LostFocus += delegate { b.FlatAppearance.BorderSize = bw; b.FlatAppearance.BorderColor = bc; };
             return b;
         }
         Button Primary(string t, int w) { return Btn(t, w, C_PANE2, C_HOV, C_TXT, 1, C_ACC); }
@@ -110,10 +114,8 @@ namespace WinResearch
         }
         void Kicker(string text, int x, int y)
         {
-            var strip = new Panel(); strip.Location = new Point(x - 10, y + 2); strip.Size = new Size(3, 12); strip.BackColor = C_ACC;
-            Controls.Add(strip);
-            var l = new Label(); l.Text = text; l.Font = new Font("Consolas", 10f, FontStyle.Bold); l.ForeColor = C_ACC;
-            l.Location = new Point(x, y); l.AutoSize = true; Controls.Add(l);
+            var l = new Label(); l.Text = text; l.Font = new Font("Segoe UI Semibold", 10.5f); l.ForeColor = C_ACC;
+            l.Location = new Point(x - 10, y - 2); l.AutoSize = true; Controls.Add(l);
         }
         Label Note(string text, int x, int y, int w)
         {
@@ -126,21 +128,20 @@ namespace WinResearch
             // header
             var band = new Panel(); band.Location = new Point(0, 0); band.Size = new Size(890, 48);
             band.BackColor = C_PANE2; band.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; Controls.Add(band);
-            var mark = new Panel(); mark.Location = new Point(14, 9); mark.Size = new Size(4, 30); mark.BackColor = C_ACC; band.Controls.Add(mark);
             var hdr = new Label(); hdr.Text = "WinResearch"; hdr.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
-            hdr.ForeColor = C_TXT; hdr.Location = new Point(26, 10); hdr.AutoSize = true; band.Controls.Add(hdr);
-            var tag = new Label(); tag.Text = "research vm toolkit"; tag.Font = new Font("Consolas", 9f);
-            tag.ForeColor = C_MUT; tag.Location = new Point(172, 18); tag.AutoSize = true; band.Controls.Add(tag);
+            hdr.ForeColor = C_TXT; hdr.Location = new Point(16, 10); hdr.AutoSize = true; band.Controls.Add(hdr);
+            var tag = new Label(); tag.Text = "lab VM setup"; tag.Font = new Font("Segoe UI", 9f);
+            tag.ForeColor = C_MUT; tag.Location = new Point(162, 19); tag.AutoSize = true; band.Controls.Add(tag);
             statusLbl = new Label(); statusLbl.Text = "ADMIN  -  " + OsLabel(); statusLbl.Location = new Point(470, 16);
-            statusLbl.Size = new Size(402, 16); statusLbl.ForeColor = C_MUT; statusLbl.Font = new Font("Consolas", 8.5f);
+            statusLbl.Size = new Size(402, 16); statusLbl.ForeColor = C_MUT; statusLbl.Font = new Font("Segoe UI", 8.5f);
             statusLbl.TextAlign = ContentAlignment.MiddleRight; statusLbl.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             band.Controls.Add(statusLbl);
             var rule = new Panel(); rule.Location = new Point(0, 48); rule.Size = new Size(890, 1); rule.BackColor = C_BORD;
             rule.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; Controls.Add(rule);
 
-            Kicker("SYSTEM TWEAKS", 28, 58);
-            Kicker("APPS", 470, 58);
-            Note("-> installs to Desktop\\Tools  (Sysinternals: own folder)", 520, 59, 352);
+            Kicker("System tweaks", 28, 58);
+            Kicker("Apps", 470, 58);
+            Note("Installed to Desktop\\Tools. Sysinternals gets its own folder.", 510, 59, 362);
 
             // tweaks (default ON)
             var panel = new Panel(); panel.Location = new Point(18, 78); panel.Size = new Size(424, 250); panel.BackColor = C_PANE; Controls.Add(panel);
@@ -161,8 +162,8 @@ namespace WinResearch
             Add(Primary("Install apps", 128), 744, 338, this).Click += delegate { RunSelected(Apps, "No apps ticked."); };
 
             // Defender
-            Kicker("WINDOWS DEFENDER", 28, 378);
-            Note("- Tamper Protection off first, then reboot to apply", 210, 379, 400);
+            Kicker("Windows Defender", 28, 378);
+            Note("Turn Tamper Protection off first, then reboot to apply.", 160, 380, 400);
             var dp = new Panel(); dp.Location = new Point(18, 398); dp.Size = new Size(854, 46); dp.BackColor = C_PANE; Controls.Add(dp);
             Add(Btn("Defender OFF", 124, C_RED, H_RED, Color.White, 0, C_RED), 12, 8, dp).Click += delegate { RunEngine("-Defender off", null); };
             Add(Btn("Defender ON", 116, C_GRN, H_GRN, Color.White, 0, C_GRN), 144, 8, dp).Click += delegate { RunEngine("-Defender on", null); };
@@ -174,7 +175,10 @@ namespace WinResearch
             };
 
             // log
-            Kicker("ACTIVITY LOG", 28, 456);
+            Kicker("Activity log", 28, 456);
+            busyLbl = new Label(); busyLbl.Location = new Point(130, 457); busyLbl.Size = new Size(742, 17);
+            busyLbl.ForeColor = Color.Khaki; busyLbl.Font = new Font("Segoe UI", 9f); busyLbl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(busyLbl);
             log = new RichTextBox();
             log.Location = new Point(18, 476); log.Size = new Size(854, 184); log.ReadOnly = true; log.BorderStyle = BorderStyle.None;
             log.BackColor = C_LOG; log.ForeColor = Color.FromArgb(206, 210, 216); log.Font = new Font("Consolas", 9.5f);
@@ -205,7 +209,7 @@ namespace WinResearch
         CheckBox Check(string text, int x, int y, int w, int h, bool on)
         {
             var c = new CheckBox(); c.Text = text; c.Location = new Point(x, y); c.Size = new Size(w, h);
-            c.Checked = on; c.ForeColor = C_TXT; c.BackColor = C_PANE; busyCtrls.Add(c); return c;
+            c.Checked = on; c.ForeColor = C_TXT; c.BackColor = C_PANE; c.Cursor = Cursors.Hand; busyCtrls.Add(c); return c;
         }
         static void SetAll(Item[] items, bool on) { foreach (var i in items) i.Box.Checked = on; }
         bool Ask(string msg, MessageBoxIcon icon)
@@ -360,7 +364,8 @@ namespace WinResearch
         void SetBusy(bool on)
         {
             foreach (var c in busyCtrls) c.Enabled = !on;
-            Text = on ? "WinResearch - WORKING, please wait..." : "WinResearch - research VM setup";
+            Text = on ? "WinResearch - working..." : "WinResearch - research VM setup";
+            busyLbl.Text = on ? "Working. Buttons unlock when this run finishes. Large installs like Visual Studio can take 30+ minutes." : "";
             UseWaitCursor = false;
         }
 
